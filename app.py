@@ -103,7 +103,14 @@ async def search(
         "results": results
     }
 
+@app.head("/health")
+def health_head():
+    return Response(status_code=200)
 
-if __name__ == "__main__":
-    import uvicorn
-    uvicorn.run(app, host="0.0.0.0", port=8000)
+@app.get("/health")
+def health():
+    return {"status": "ok"}
+
+# if __name__ == "__main__":
+#     import uvicorn
+#     uvicorn.run(app, host="0.0.0.0", port=8000)
