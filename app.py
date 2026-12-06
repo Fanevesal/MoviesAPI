@@ -419,11 +419,10 @@ def extract_download(link: str = Query(...)):
         session = requests.Session()
 
         session.headers.update({
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
-            "Referer": link
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
         })
 
-        # First GET request
+        # Open original page
         response = session.get(link, timeout=30)
         response.raise_for_status()
 
@@ -432,61 +431,37 @@ def extract_download(link: str = Query(...)):
         form = soup.select_one("form")
 
         if not form:
-            raise HTTPException(404, "Download form not found")
+            raise HTTPException(404, "Form not found")
 
-        action = urljoin(
-            response.url,
-            form.get("action") or response.url
-        )
-
+        action = urljoin(response.url, form.get("action") or response.url)
         method = form.get("method", "GET").upper()
 
-        # Collect hidden fields
-        data = {
-            field.get("name"): field.get("value", "")
-            for field in form.select("input[name]")
-        }
-
-        # Include button attributes if it has a name/value
-        button = form.select_one(".downloadbtn")
-
-        if button and button.get("name"):
-            data[button["name"]] = button.get("value", "")
-
-        # Submit form
+        # Submit the form directly, with no input data
         if method == "POST":
-            result = session.post(action, data=data, timeout=30)
+            result = session.post(action, timeout=30)
         else:
-            result = session.get(action, params=data, timeout=30)
+            result = session.get(action, timeout=30)
 
         result.raise_for_status()
 
-        # Extract download link
+        # Extract link from redirected page
         soup = BeautifulSoup(result.text, "html.parser")
         anchor = soup.select_one(".contentPanel a")
 
         if not anchor or not anchor.get("href"):
-            raise HTTPException(
-                404,
-                "Download link not found on redirected page"
-            )
+            raise HTTPException(404, "Download link not found")
 
         return {
             "success": True,
             "download_url": urljoin(result.url, anchor["href"]),
-            "redirected_url": result.url,
-            "cookies": session.cookies.get_dict()
+            "redirected_url": result.url
         }
 
     except HTTPException:
         raise
 
     except requests.RequestException as e:
-        raise HTTPException(status_code=502, detail=str(e))
-
-    except Exception as e:
-        raise HTTPException(status_code=500, detail=str(e))
-
+        raise HTTPException(502, detail=str(e))
 
 @app.head("/health")
 def health_head():
