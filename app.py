@@ -1,8 +1,10 @@
 
+
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from bs4 import BeautifulSoup
 from urllib.parse import urlencode, urljoin, urlparse
+from playwright.sync_api import sync_playwright
 import httpx
 import asyncio
 
@@ -410,6 +412,47 @@ def home():
     </body>
     </html>
     """
+
+@app.get("/extract")
+def extract_download(link: str = Query(...)):
+    try:
+        with sync_playwright() as p:
+            browser = p.chromium.launch(headless=True)
+
+            page = browser.new_page(java_script_enabled=True)
+
+            page.goto(link, wait_until="domcontentloaded", timeout=60000)
+
+            # Click download button
+            page.locator("form .downloadbtn").click(timeout=30000)
+
+            # Wait for redirected page
+            page.wait_for_load_state("domcontentloaded")
+
+            # Extract download link
+            anchor = page.locator(".contentPanel a").first
+            anchor.wait_for(state="attached", timeout=30000)
+
+            href = anchor.get_attribute("href")
+
+            if not href:
+                raise HTTPException(404, "Download link not found")
+
+            download_url = urljoin(page.url, href)
+
+            browser.close()
+
+            return {
+                "success": True,
+                "download_url": download_url,
+                "redirected_url": page.url
+            }
+
+    except HTTPException:
+        raise
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.head("/health")
 def health_head():
