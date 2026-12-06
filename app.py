@@ -4,7 +4,6 @@ from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
 from bs4 import BeautifulSoup
 from urllib.parse import urlencode, urljoin, urlparse
-from playwright.sync_api import sync_playwright
 import httpx
 import asyncio
 import requests
