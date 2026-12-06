@@ -111,7 +111,7 @@ async def search(
 
         tasks = [
             scrape_page(client, page, q)
-            for page in range(1, pages + 1)
+            for page in range(1, p + 1)
         ]
 
         page_results = await asyncio.gather(*tasks)
