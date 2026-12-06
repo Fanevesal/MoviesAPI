@@ -7,6 +7,7 @@ from urllib.parse import urlencode, urljoin, urlparse
 from playwright.sync_api import sync_playwright
 import httpx
 import asyncio
+import requests
 
 app = FastAPI(title="Nkiri Scraper API")
 
@@ -416,40 +417,74 @@ def home():
 @app.get("/extract")
 def extract_download(link: str = Query(...)):
     try:
-        with sync_playwright() as p:
-            browser = p.chromium.launch(headless=True)
+        session = requests.Session()
 
-            page = browser.new_page(java_script_enabled=True)
+        session.headers.update({
+            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36",
+            "Referer": link
+        })
 
-            page.goto(link, wait_until="domcontentloaded", timeout=60000)
+        # First GET request
+        response = session.get(link, timeout=30)
+        response.raise_for_status()
 
-            # Click download button
-            page.locator("form .downloadbtn").click(timeout=30000)
+        soup = BeautifulSoup(response.text, "html.parser")
 
-            # Wait for redirected page
-            page.wait_for_load_state("domcontentloaded")
+        form = soup.select_one("form")
 
-            # Extract download link
-            anchor = page.locator(".contentPanel a").first
-            anchor.wait_for(state="attached", timeout=30000)
+        if not form:
+            raise HTTPException(404, "Download form not found")
 
-            href = anchor.get_attribute("href")
+        action = urljoin(
+            response.url,
+            form.get("action") or response.url
+        )
 
-            if not href:
-                raise HTTPException(404, "Download link not found")
+        method = form.get("method", "GET").upper()
 
-            download_url = urljoin(page.url, href)
+        # Collect hidden fields
+        data = {
+            field.get("name"): field.get("value", "")
+            for field in form.select("input[name]")
+        }
 
-            browser.close()
+        # Include button attributes if it has a name/value
+        button = form.select_one(".downloadbtn")
 
-            return {
-                "success": True,
-                "download_url": download_url,
-                "redirected_url": page.url
-            }
+        if button and button.get("name"):
+            data[button["name"]] = button.get("value", "")
+
+        # Submit form
+        if method == "POST":
+            result = session.post(action, data=data, timeout=30)
+        else:
+            result = session.get(action, params=data, timeout=30)
+
+        result.raise_for_status()
+
+        # Extract download link
+        soup = BeautifulSoup(result.text, "html.parser")
+        anchor = soup.select_one(".contentPanel a")
+
+        if not anchor or not anchor.get("href"):
+            raise HTTPException(
+                404,
+                "Download link not found on redirected page"
+            )
+
+        return {
+            "success": True,
+            "download_url": urljoin(result.url, anchor["href"]),
+            "redirected_url": result.url,
+            "cookies": session.cookies.get_dict()
+        }
 
     except HTTPException:
         raise
+
+    except requests.RequestException as e:
+        raise HTTPException(status_code=502, detail=str(e))
+
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
 
