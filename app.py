@@ -413,55 +413,90 @@ def home():
     </html>
     """
 
+
 @app.get("/extract")
 def extract_download(link: str = Query(...)):
+    session = requests.Session()
+
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    })
+
     try:
-        session = requests.Session()
+        # 1. Fetch the original page
+        first = session.get(link, timeout=30)
+        first.raise_for_status()
 
-        session.headers.update({
-            "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36"
-        })
-
-        # Open original page
-        response = session.get(link, timeout=30)
-        response.raise_for_status()
-
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        form = soup.select_one("form")
+        soup = BeautifulSoup(first.text, "html.parser")
+        form = soup.find("form")
 
         if not form:
             raise HTTPException(404, "Form not found")
 
-        action = urljoin(response.url, form.get("action") or response.url)
+        # 2. Prepare form submission
+        action = urljoin(
+            first.url,
+            form.get("action") or first.url
+        )
+
         method = form.get("method", "GET").upper()
 
-        # Submit the form directly, with no input data
+        data = {
+            field.get("name"): field.get("value", "")
+            for field in form.select("input[name], button[name]")
+            if field.get("name")
+        }
+
+        headers = {"Referer": first.url}
+
+        # 3. Submit form, preserving cookies
         if method == "POST":
-            result = session.post(action, timeout=30)
+            submitted = session.post(
+                action,
+                data=data,
+                headers=headers,
+                timeout=30
+            )
         else:
-            result = session.get(action, timeout=30)
+            submitted = session.get(
+                action,
+                params=data,
+                headers=headers,
+                timeout=30
+            )
 
-        result.raise_for_status()
+        submitted.raise_for_status()
 
-        # Extract link from redirected page
-        soup = BeautifulSoup(result.text, "html.parser")
-        anchor = soup.select_one(".contentPanel a")
+        # 4. Extract links from redirected page
+        soup = BeautifulSoup(submitted.text, "html.parser")
+        links = soup.select(".contentPanel a[href]")
 
-        if not anchor or not anchor.get("href"):
-            raise HTTPException(404, "Download link not found")
+        if len(links) <= 13:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Expected link at index 13, found only {len(links)} links"
+            )
+
+        # 5. Get the exact 14th link
+        download_url = urljoin(
+            submitted.url,
+            links[13]["href"]
+        )
 
         return {
             "success": True,
-            "download_url": urljoin(result.url, anchor["href"]),
-            "redirected_url": result.url
+            "download_url": download_url,
+            "redirected_url": submitted.url
         }
 
     except HTTPException:
         raise
 
     except requests.RequestException as e:
-        raise HTTPException(502, detail=str(e))
+        raise HTTPException(
+            status_code=502,
+            detail=str(e)
+        )
 
 @app.head("/health")
 def health_head():
