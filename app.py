@@ -1,4 +1,10 @@
-
+import os
+import secrets
+import smtplib
+from email.mime.multipart import MIMEMultipart
+from email.mime.text import MIMEText
+from email.mime.image import MIMEImage
+from pydantic import BaseModel, EmailStr
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.responses import HTMLResponse
@@ -9,6 +15,16 @@ import asyncio
 import requests
 
 app = FastAPI(title="Nkiri Scraper API")
+
+SENDER_EMAIL = "envro.world@gmail.com"
+SENDER_PASSWORD = "hrxi ysrz vqcr zqly"
+SMTP_SERVER = "smtp.gmail.com"
+SMTP_PORT = 587
+
+LOGO_URL = "https://www.envro.world/E05406BD-ECAF-457F-B678-B687D6D33EA9.png"
+
+class OTPRequest(BaseModel):
+    email: EmailStr
 
 BASE_URL = "https://thenkiri.com"
 
@@ -497,6 +513,208 @@ def extract_download(link: str = Query(...)):
             status_code=502,
             detail=str(e)
         )
+
+# EMAIL OTP
+
+@app.post("/send-otp")
+def send_otp(data: OTPRequest):
+
+    if not SENDER_PASSWORD:
+        raise HTTPException(500, "Email password not configured")
+
+    # Generate secure 6-digit OTP
+    otp = f"{secrets.randbelow(900000) + 100000}"
+
+    try:
+        # Download EnvroWorld logo
+        response = requests.get(LOGO_URL, timeout=15)
+        response.raise_for_status()
+
+        if not response.headers.get("Content-Type", "").startswith("image/"):
+            raise ValueError("Logo URL did not return an image")
+
+        logo_data = response.content
+
+        # Prepare email
+        msg = MIMEMultipart("related")
+        msg["Subject"] = "Your OniqueSpace Verification Code"
+        msg["From"] = f"EnvroWorld <{SENDER_EMAIL}>"
+        msg["To"] = data.email
+
+        html = f"""
+        <!DOCTYPE html>
+        <html>
+        <body style="
+            margin:0;
+            padding:30px 10px;
+            background:#eeeeee;
+            font-family:Arial,Helvetica,sans-serif;
+            color:#111;
+        ">
+
+        <div style="
+            max-width:520px;
+            margin:auto;
+            background:#fff;
+            border:1px solid #ddd;
+            border-radius:12px;
+            overflow:hidden;
+        ">
+
+            <div style="
+                background:#000;
+                padding:30px 20px;
+                text-align:center;
+            ">
+                <img src="cid:envroworldlogo"
+                     alt="EnvroWorld"
+                     style="max-width:180px;height:auto;">
+            </div>
+
+            <div style="padding:35px 28px;text-align:center;">
+
+                <p style="
+                    font-size:11px;
+                    letter-spacing:3px;
+                    color:#888;
+                    font-weight:bold;
+                ">ACCOUNT VERIFICATION</p>
+
+                <h1 style="font-size:27px;color:#000;">
+                    Verify your email
+                </h1>
+
+                <p style="
+                    font-size:15px;
+                    line-height:1.8;
+                    color:#555;
+                ">
+                    Hello,<br><br>
+                    Your OTP for your
+                    <b>OniqueSpace</b> account is ready.
+                    Use the verification code below to continue.
+                </p>
+
+                <div style="
+                    background:#f5f5f5;
+                    border:1px dashed #999;
+                    border-radius:10px;
+                    padding:25px 10px;
+                    margin:30px 0;
+                ">
+
+                    <p style="
+                        font-size:11px;
+                        letter-spacing:2px;
+                        color:#888;
+                    ">YOUR VERIFICATION CODE</p>
+
+                    <div style="
+                        font-family:monospace;
+                        font-size:36px;
+                        font-weight:bold;
+                        letter-spacing:8px;
+                        color:#000;
+                        user-select:all;
+                    ">{otp}</div>
+
+                    <p style="
+                        font-size:11px;
+                        color:#888;
+                        margin-top:15px;
+                    ">
+                        Select and copy this code.
+                    </p>
+
+                </div>
+
+                <p style="
+                    font-size:13px;
+                    line-height:1.8;
+                    color:#666;
+                ">
+                    For your security, never share this
+                    verification code with anyone.
+                    If you didn't request this code,
+                    simply ignore this email.
+                </p>
+
+            </div>
+
+            <div style="
+                background:#000;
+                color:#aaa;
+                text-align:center;
+                padding:22px;
+                font-size:11px;
+                line-height:1.8;
+            ">
+                <b style="color:#fff;">EnvroWorld</b><br>
+                Powering your digital experience.<br>
+                © 2026 EnvroWorld. All rights reserved.
+            </div>
+
+        </div>
+        </body>
+        </html>
+        """
+
+        alternative = MIMEMultipart("alternative")
+        alternative.attach(
+            MIMEText(
+                f"Your OniqueSpace verification code is {otp}. "
+                "Never share this code with anyone.",
+                "plain"
+            )
+        )
+        alternative.attach(MIMEText(html, "html", "utf-8"))
+        msg.attach(alternative)
+
+        # Embed logo inside HTML email
+        logo = MIMEImage(logo_data)
+        logo.add_header("Content-ID", "<envroworldlogo>")
+        logo.add_header(
+            "Content-Disposition",
+            "inline",
+            filename="envroworld-logo.png"
+        )
+        msg.attach(logo)
+
+        # Send email
+        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
+            server.starttls()
+            server.login(SENDER_EMAIL, SENDER_PASSWORD)
+            server.sendmail(
+                SENDER_EMAIL,
+                data.email,
+                msg.as_string()
+            )
+
+        return {
+            "success": True,
+            "message": "OTP sent successfully",
+            "email": data.email,
+            "otp": otp
+        }
+
+    except requests.RequestException:
+        raise HTTPException(
+            502,
+            "Could not retrieve EnvroWorld logo"
+        )
+
+    except smtplib.SMTPException:
+        raise HTTPException(
+            502,
+            "Email delivery failed"
+        )
+
+    except Exception:
+        raise HTTPException(
+            500,
+            "An unexpected error occurred while sending OTP"
+        )
+
 
 @app.head("/health")
 def health_head():
