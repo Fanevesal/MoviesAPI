@@ -607,6 +607,7 @@ def get_poster(q: str = Query(..., min_length=1)):
     try:
         search_url = f"https://www.themoviedb.org/search?query={quote(q)}"
         response = session.get(search_url, timeout=30)
+        print("SEARCH:", response.status_code, response.url)
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, "html.parser")
@@ -620,6 +621,7 @@ def get_poster(q: str = Query(..., min_length=1)):
         movie_url = urljoin("https://www.themoviedb.org", movie["href"])
 
         response = session.get(movie_url, timeout=30)
+        print("MOVIE:", response.status_code, response.url)
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, "html.parser")
