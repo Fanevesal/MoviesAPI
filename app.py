@@ -550,7 +550,7 @@ def get_poster(q: str = Query(..., min_length=1)):
         "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
     }
     response = requests.get(url, headers=headers)
-    return response.json()["results"][0]
+    return response.json()["results"]
 
 @app.head("/health")
 def health_head():
