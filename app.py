@@ -542,7 +542,7 @@ def get_cast(q: str = Query(..., min_length=1)):
     response = requests.get(url, headers=headers)
     return response.json()
 
-@app.get("/poster")
+@app.get("/movie")
 def get_poster(q: str = Query(..., min_length=1)):
     url = "https://api.themoviedb.org/3/search/movie?query=avenger&include_adult=false&language=en-US&page=1"
     headers = {
