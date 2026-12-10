@@ -606,22 +606,32 @@ def get_poster(q: str = Query(..., min_length=1)):
 
     try:
         search_url = f"https://www.themoviedb.org/search?query={quote(q)}"
+
         response = session.get(search_url, timeout=30)
-        print("SEARCH:", response.status_code, response.url)
+        print("SEARCH:", response.status_code, response.url, flush=True)
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, "html.parser")
 
-        container = soup.find(class_="comp:media-card")
-        movie = container.find("a", href=True) if container else None
+        containers = soup.find_all(
+            class_="comp:media-card w-full bg-surface-card border border-line hover:border-line-strong rounded-lg shadow-sm overflow-hidden tight"
+        )
 
-        if not movie:
+        if not containers:
             raise HTTPException(404, "Movie not found")
 
-        movie_url = urljoin("https://www.themoviedb.org", movie["href"])
+        movie = containers[0].find("a", href=True)
+
+        if not movie:
+            raise HTTPException(404, "Movie link not found")
+
+        movie_url = urljoin(
+            "https://www.themoviedb.org",
+            movie["href"]
+        )
 
         response = session.get(movie_url, timeout=30)
-        print("MOVIE:", response.status_code, response.url)
+        print("MOVIE:", response.status_code, response.url, flush=True)
         response.raise_for_status()
 
         soup = BeautifulSoup(response.text, "html.parser")
@@ -633,12 +643,19 @@ def get_poster(q: str = Query(..., min_length=1)):
 
         poster_src = poster.get("src") or poster.get("data-src")
 
+        if not poster_src:
+            raise HTTPException(404, "Poster URL missing")
+
         return {"poster": urljoin(movie_url, poster_src)}
 
-    except HTTPException:
-        raise
-    except Exception as e:
+    except requests.errors.HTTPError as e:
+        print("HTTP ERROR:", str(e), flush=True)
         raise HTTPException(502, str(e))
+
+    except Exception as e:
+        print("ERROR:", repr(e), flush=True)
+        raise HTTPException(500, str(e))
+
     finally:
         session.close()
         
