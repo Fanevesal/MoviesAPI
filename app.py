@@ -534,45 +534,47 @@ def extract_download(link: str = Query(...)):
 
 @app.get("/cast")
 def get_cast(q: str = Query(..., min_length=1)):
-    session = HTMLSession()
-    
+    session = requests.Session()
+    session.headers.update(HEADERS)
+
     try:
         search_url = f"https://www.themoviedb.org/search?query={quote(q)}"
 
-        response = session.get(search_url, headers=HEADERS)
-        response.html.render(timeout=60, sleep=3)
+        response = session.get(search_url, timeout=30)
+        response.raise_for_status()
 
-        movie = response.html.find(
-            "#50ef0cda760ee301bb074b57 a",
-            first=True
-        )
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        movie = soup.select_one("#50ef0cda760ee301bb074b57 a")
 
         if not movie:
             raise HTTPException(404, "Movie not found")
 
         movie_url = urljoin(
             "https://www.themoviedb.org",
-            movie.attrs.get("href", "")
+            movie.get("href", "")
         )
 
-        response = session.get(movie_url, headers=HEADERS)
-        response.html.render(timeout=60, sleep=3)
+        response = session.get(movie_url, timeout=30)
+        response.raise_for_status()
 
-        cast_items = response.html.find("#cast_scroller li.card")
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        cast_items = soup.select("#cast_scroller li.card")
 
         cast = []
 
         for item in cast_items:
-            image = item.find("img.profile", first=True)
-            character = item.find("p.character", first=True)
+            image = item.select_one("img.profile")
+            character = item.select_one("p.character")
 
             if not image:
                 continue
 
             cast.append({
-                "cast_name": image.attrs.get("alt"),
-                "cast_photo": image.attrs.get("src"),
-                "character": character.text if character else None
+                "cast_name": image.get("alt"),
+                "cast_photo": image.get("src"),
+                "character": character.get_text(strip=True) if character else None
             })
 
         return {
@@ -585,12 +587,11 @@ def get_cast(q: str = Query(..., min_length=1)):
     except HTTPException:
         raise
 
-    except Exception as e:
-        raise HTTPException(500, str(e))
+    except requests.RequestException as e:
+        raise HTTPException(502, str(e))
 
     finally:
         session.close()
-
 
 @app.head("/health")
 def health_head():
