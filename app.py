@@ -15,6 +15,7 @@ from urllib.parse import urlencode, urljoin, urlparse, quote
 import httpx
 import asyncio
 import requests
+from curl_cffi import requests
 import re
 
 app = FastAPI(title="Nkiri Scraper API")
@@ -534,18 +535,24 @@ def extract_download(link: str = Query(...)):
 
 @app.get("/cast")
 def get_cast(q: str = Query(..., min_length=1)):
-    session = requests.Session()
-    session.headers.update(HEADERS)
+    session = requests.Session(impersonate="chrome")
 
     try:
         search_url = f"https://www.themoviedb.org/search?query={quote(q)}"
 
         response = session.get(search_url, timeout=30)
-        response.raise_for_status()
+
+        if response.status_code != 200:
+            raise HTTPException(
+                response.status_code,
+                f"TMDB returned {response.status_code}: {response.text[:300]}"
+            )
 
         soup = BeautifulSoup(response.text, "html.parser")
 
-        movie = soup.select_one("#50ef0cda760ee301bb074b57 a")
+        movie = soup.select_one(
+            "#50ef0cda760ee301bb074b57 a"
+        )
 
         if not movie:
             raise HTTPException(404, "Movie not found")
@@ -587,7 +594,7 @@ def get_cast(q: str = Query(..., min_length=1)):
     except HTTPException:
         raise
 
-    except requests.RequestException as e:
+    except Exception as e:
         raise HTTPException(502, str(e))
 
     finally:
