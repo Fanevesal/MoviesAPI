@@ -599,6 +599,73 @@ def get_cast(q: str = Query(..., min_length=1)):
     finally:
         session.close()
 
+
+@app.get("/poster")
+def get_poster(q: str = Query(..., min_length=1)):
+    session = requests.Session(impersonate="chrome")
+
+    try:
+        search_url = f"https://www.themoviedb.org/search?query={quote(q)}"
+
+        response = session.get(search_url, timeout=30)
+        response.raise_for_status()
+
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        container = soup.find(class_="comp:media-card")
+        movie = container.find("a", href=True) if container else None
+
+        if not movie:
+            raise HTTPException(404, "Movie not found")
+
+        movie_url = urljoin(
+            "https://www.themoviedb.org",
+            movie["href"]
+        )
+
+        response = session.get(movie_url, timeout=30)
+        response.raise_for_status()
+
+        soup = BeautifulSoup(response.text, "html.parser")
+
+        poster = soup.select_one(".poster_wrapper img")
+
+        if not poster:
+            raise HTTPException(404, "Poster not found")
+
+        poster_url = poster.get("src") or poster.get("data-src")
+
+        if not poster_url:
+            raise HTTPException(404, "Poster image URL not found")
+
+        image_response = session.get(
+            urljoin(movie_url, poster_url),
+            timeout=30
+        )
+        image_response.raise_for_status()
+
+        content_type = image_response.headers.get(
+            "content-type", "image/jpeg"
+        )
+
+        if not content_type.startswith("image/"):
+            raise HTTPException(502, "Invalid image response")
+
+        return Response(
+            content=image_response.content,
+            media_type=content_type
+        )
+
+    except HTTPException:
+        raise
+
+    except Exception as e:
+        raise HTTPException(502, str(e))
+
+    finally:
+        session.close()
+        
+
 @app.head("/health")
 def health_head():
     return Response(status_code=200)
