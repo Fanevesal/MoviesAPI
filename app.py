@@ -559,13 +559,14 @@ def get_actors(q: str = Query(..., min_length=1)):
         "accept": "application/json",
         "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
     }
-    
-    response = requests.get(url, headers=headers)
-    movie_id = response.json()["results"][0]["id"]
-    
-    url_cast = f"https://api.themoviedb.org/3/movie/{movieid}/credits?language=en-US"
-    response = requests.get(url_cast, headers=headers)
-    return response.json()["cast"][:8]
+    try:
+        response = requests.get(url, headers=headers)
+        movie_id = response.json()["results"][0]["id"]
+        
+        url_cast = f"https://api.themoviedb.org/3/movie/{movie_id}/credits?language=en-US"
+        response = requests.get(url_cast, headers=headers)
+        return response.json()["cast"][:8]
+    except Exception as e: return {"message": "Internal server error"} 500
 
 @app.head("/health")
 def health_head():
