@@ -552,6 +552,24 @@ def get_poster(q: str = Query(..., min_length=1)):
     response = requests.get(url, headers=headers)
     return response.json()["results"][0]
 
+@app.get("/actors")
+def get_actors(q: str = Query(..., min_length=1)):
+    url = f"https://api.themoviedb.org/3/search/movie?query={q}&include_adult=false&language=en-US&page=1"
+    headers = {
+        "accept": "application/json",
+        "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
+    }
+    response = requests.get(url, headers=headers)
+    movie_id = response.json()["results"][0]["id"]
+    
+    url = f"https://api.themoviedb.org/3/movie/{movieid}/credits?language=en-US"
+    headers = {
+        "accept": "application/json",
+        "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
+    }
+    response = requests.get(url, headers=headers)
+    return response.json()["cast"][:8]
+
 @app.head("/health")
 def health_head():
     return Response(status_code=200)
