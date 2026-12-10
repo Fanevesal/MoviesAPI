@@ -648,10 +648,6 @@ def get_poster(q: str = Query(..., min_length=1)):
 
         return {"poster": urljoin(movie_url, poster_src)}
 
-    except requests.errors.HTTPError as e:
-        print("HTTP ERROR:", str(e), flush=True)
-        raise HTTPException(502, str(e))
-
     except Exception as e:
         print("ERROR:", repr(e), flush=True)
         raise HTTPException(500, str(e))
