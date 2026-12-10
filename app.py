@@ -15,6 +15,7 @@ from urllib.parse import urlencode, urljoin, urlparse
 import httpx
 import asyncio
 import requests
+import re
 
 app = FastAPI(title="Nkiri Scraper API")
 origins = ["*"]
@@ -118,6 +119,11 @@ async def scrape_page(client, page, query):
 
     except httpx.HTTPError:
         return []
+
+def get_soup(url):
+    response = requests.get(url, headers=HEADERS, timeout=30)
+    response.raise_for_status()
+    return BeautifulSoup(response.text, "html.parser")
 
 
 # -----------------------------
@@ -526,206 +532,94 @@ def extract_download(link: str = Query(...)):
 
 # EMAIL OTP
 
-@app.post("/send-otp")
-def send_otp(data: OTPRequest):
-
-    if not SENDER_PASSWORD:
-        raise HTTPException(500, "Email password not configured")
-
-    # Generate secure 6-digit OTP
-    otp = f"{secrets.randbelow(900000) + 100000}"
-
+@app.get("/cast")
+def get_cast(q: str = Query(..., min_length=1)):
     try:
-        # Download EnvroWorld logo
-        response = requests.get(LOGO_URL, timeout=15)
-        response.raise_for_status()
+        search_url = f"https://www.imdb.com/find/?q={quote(q)}"
+        soup = get_soup(search_url)
 
-        if not response.headers.get("Content-Type", "").startswith("image/"):
-            raise ValueError("Logo URL did not return an image")
-
-        logo_data = response.content
-
-        # Prepare email
-        msg = MIMEMultipart("related")
-        msg["Subject"] = "Your OniqueSpace Verification Code"
-        msg["From"] = f"EnvroWorld <{SENDER_EMAIL}>"
-        msg["To"] = data.email
-
-        html = f"""
-        <!DOCTYPE html>
-        <html>
-        <body style="
-            margin:0;
-            padding:30px 10px;
-            background:#eeeeee;
-            font-family:Arial,Helvetica,sans-serif;
-            color:#111;
-        ">
-
-        <div style="
-            max-width:520px;
-            margin:auto;
-            background:#fff;
-            border:1px solid #ddd;
-            border-radius:12px;
-            overflow:hidden;
-        ">
-
-            <div style="
-                background:#000;
-                padding:30px 20px;
-                text-align:center;
-            ">
-                <img src="cid:envroworldlogo"
-                     alt="EnvroWorld"
-                     style="max-width:180px;height:auto;">
-            </div>
-
-            <div style="padding:35px 28px;text-align:center;">
-
-                <p style="
-                    font-size:11px;
-                    letter-spacing:3px;
-                    color:#888;
-                    font-weight:bold;
-                ">ACCOUNT VERIFICATION</p>
-
-                <h1 style="font-size:27px;color:#000;">
-                    Verify your email
-                </h1>
-
-                <p style="
-                    font-size:15px;
-                    line-height:1.8;
-                    color:#555;
-                ">
-                    Hello,<br><br>
-                    Your OTP for your
-                    <b>OniqueSpace</b> account is ready.
-                    Use the verification code below to continue.
-                </p>
-
-                <div style="
-                    background:#f5f5f5;
-                    border:1px dashed #999;
-                    border-radius:10px;
-                    padding:25px 10px;
-                    margin:30px 0;
-                ">
-
-                    <p style="
-                        font-size:11px;
-                        letter-spacing:2px;
-                        color:#888;
-                    ">YOUR VERIFICATION CODE</p>
-
-                    <div style="
-                        font-family:monospace;
-                        font-size:36px;
-                        font-weight:bold;
-                        letter-spacing:8px;
-                        color:#000;
-                        user-select:all;
-                    ">{otp}</div>
-
-                    <p style="
-                        font-size:11px;
-                        color:#888;
-                        margin-top:15px;
-                    ">
-                        Select and copy this code.
-                    </p>
-
-                </div>
-
-                <p style="
-                    font-size:13px;
-                    line-height:1.8;
-                    color:#666;
-                ">
-                    For your security, never share this
-                    verification code with anyone.
-                    If you didn't request this code,
-                    simply ignore this email.
-                </p>
-
-            </div>
-
-            <div style="
-                background:#000;
-                color:#aaa;
-                text-align:center;
-                padding:22px;
-                font-size:11px;
-                line-height:1.8;
-            ">
-                <b style="color:#fff;">EnvroWorld</b><br>
-                Powering your digital experience.<br>
-                © 2026 EnvroWorld. All rights reserved.
-            </div>
-
-        </div>
-        </body>
-        </html>
-        """
-
-        alternative = MIMEMultipart("alternative")
-        alternative.attach(
-            MIMEText(
-                f"Your OniqueSpace verification code is {otp}. "
-                "Never share this code with anyone.",
-                "plain"
-            )
+        movie_link = soup.select_one(
+            'a[href*="/title/tt"]'
         )
-        alternative.attach(MIMEText(html, "html", "utf-8"))
-        msg.attach(alternative)
 
-        # Embed logo inside HTML email
-        logo = MIMEImage(logo_data)
-        logo.add_header("Content-ID", "<envroworldlogo>")
-        logo.add_header(
-            "Content-Disposition",
-            "inline",
-            filename="envroworld-logo.png"
+        if not movie_link:
+            raise HTTPException(404, "Movie not found")
+
+        href = movie_link.get("href", "")
+        match = re.search(r"/title/(tt\d+)", href)
+
+        if not match:
+            raise HTTPException(404, "Movie not found")
+
+        imdb_id = match.group(1)
+
+        movie_url = f"https://www.imdb.com/title/{imdb_id}/"
+        cast_url = f"https://www.imdb.com/title/{imdb_id}/fullcredits/"
+
+        movie_soup = get_soup(movie_url)
+        cast_soup = get_soup(cast_url)
+
+        title_tag = movie_soup.select_one(
+            'h1[data-testid="hero__pageTitle"]'
         )
-        msg.attach(logo)
 
-        # Send email
-        with smtplib.SMTP(SMTP_SERVER, SMTP_PORT) as server:
-            server.starttls()
-            server.login(SENDER_EMAIL, SENDER_PASSWORD)
-            server.sendmail(
-                SENDER_EMAIL,
-                data.email,
-                msg.as_string()
+        title = title_tag.get_text(strip=True) if title_tag else q
+
+        cast = []
+
+        # Modern IMDb cast markup
+        for item in movie_soup.select(
+            '[data-testid="title-cast-item"]'
+        ):
+            actor = item.select_one(
+                '[data-testid="title-cast-item__actor"]'
             )
+
+            character = item.select_one(
+                '[data-testid="cast-item-characters-link"]'
+            )
+
+            image = item.select_one("img")
+
+            if actor:
+                cast.append({
+                    "actor": actor.get_text(strip=True),
+                    "character": character.get_text(" ", strip=True) if character else None,
+                    "image": image.get("src") if image else None
+                })
+
+        # Fallback to full credits page
+        if not cast:
+            for row in cast_soup.select("table.cast_list tr"):
+                actor = row.select_one("td:nth-of-type(2) a")
+                character = row.select_one("td.character")
+
+                image = row.select_one("td.primary_photo img")
+
+                if actor:
+                    cast.append({
+                        "actor": actor.get_text(strip=True),
+                        "character": character.get_text(" ", strip=True) if character else None,
+                        "image": image.get("loadlate") or image.get("src") if image else None
+                    })
 
         return {
-            "success": True,
-            "message": "OTP sent successfully",
-            "email": data.email,
-            "otp": otp
+            "query": q,
+            "title": title,
+            "imdb_id": imdb_id,
+            "imdb_url": movie_url,
+            "cast_count": len(cast),
+            "cast": cast
         }
 
-    except requests.RequestException:
-        raise HTTPException(
-            502,
-            "Could not retrieve EnvroWorld logo"
-        )
+    except HTTPException:
+        raise
 
-    except smtplib.SMTPException:
-        raise HTTPException(
-            502,
-            "Email delivery failed"
-        )
+    except requests.RequestException as e:
+        raise HTTPException(502, f"IMDb request failed: {str(e)}")
 
     except Exception as e:
-        traceback.print_exc()
-        raise HTTPException(
-            500,
-            f"Unexpected error: {str(e)}"
-        )
-
+        raise HTTPException(500, str(e))
 
 @app.head("/health")
 def health_head():
