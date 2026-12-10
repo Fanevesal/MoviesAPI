@@ -534,80 +534,50 @@ def extract_download(link: str = Query(...)):
 
 @app.get("/cast")
 def get_cast(q: str = Query(..., min_length=1)):
+    session = HTMLSession()
+    
     try:
-        search_url = f"https://www.imdb.com/find/?q={quote(q)}"
-        soup = get_soup(search_url)
+        search_url = f"https://www.themoviedb.org/search?query={quote(q)}"
 
-        movie_link = soup.select_one(
-            'a[href*="/title/tt"]'
+        response = session.get(search_url, headers=HEADERS)
+        response.html.render(timeout=60, sleep=3)
+
+        movie = response.html.find(
+            "#50ef0cda760ee301bb074b57 a",
+            first=True
         )
 
-        if not movie_link:
+        if not movie:
             raise HTTPException(404, "Movie not found")
 
-        href = movie_link.get("href", "")
-        match = re.search(r"/title/(tt\d+)", href)
-
-        if not match:
-            raise HTTPException(404, "Movie not found")
-
-        imdb_id = match.group(1)
-
-        movie_url = f"https://www.imdb.com/title/{imdb_id}/"
-        cast_url = f"https://www.imdb.com/title/{imdb_id}/fullcredits/"
-
-        movie_soup = get_soup(movie_url)
-        cast_soup = get_soup(cast_url)
-
-        title_tag = movie_soup.select_one(
-            'h1[data-testid="hero__pageTitle"]'
+        movie_url = urljoin(
+            "https://www.themoviedb.org",
+            movie.attrs.get("href", "")
         )
 
-        title = title_tag.get_text(strip=True) if title_tag else q
+        response = session.get(movie_url, headers=HEADERS)
+        response.html.render(timeout=60, sleep=3)
+
+        cast_items = response.html.find("#cast_scroller li.card")
 
         cast = []
 
-        # Modern IMDb cast markup
-        for item in movie_soup.select(
-            '[data-testid="title-cast-item"]'
-        ):
-            actor = item.select_one(
-                '[data-testid="title-cast-item__actor"]'
-            )
+        for item in cast_items:
+            image = item.find("img.profile", first=True)
+            character = item.find("p.character", first=True)
 
-            character = item.select_one(
-                '[data-testid="cast-item-characters-link"]'
-            )
+            if not image:
+                continue
 
-            image = item.select_one("img")
-
-            if actor:
-                cast.append({
-                    "actor": actor.get_text(strip=True),
-                    "character": character.get_text(" ", strip=True) if character else None,
-                    "image": image.get("src") if image else None
-                })
-
-        # Fallback to full credits page
-        if not cast:
-            for row in cast_soup.select("table.cast_list tr"):
-                actor = row.select_one("td:nth-of-type(2) a")
-                character = row.select_one("td.character")
-
-                image = row.select_one("td.primary_photo img")
-
-                if actor:
-                    cast.append({
-                        "actor": actor.get_text(strip=True),
-                        "character": character.get_text(" ", strip=True) if character else None,
-                        "image": image.get("loadlate") or image.get("src") if image else None
-                    })
+            cast.append({
+                "cast_name": image.attrs.get("alt"),
+                "cast_photo": image.attrs.get("src"),
+                "character": character.text if character else None
+            })
 
         return {
             "query": q,
-            "title": title,
-            "imdb_id": imdb_id,
-            "imdb_url": movie_url,
+            "movie_url": movie_url,
             "cast_count": len(cast),
             "cast": cast
         }
@@ -615,11 +585,11 @@ def get_cast(q: str = Query(..., min_length=1)):
     except HTTPException:
         raise
 
-    except requests.RequestException as e:
-        raise HTTPException(502, f"IMDb request failed: {str(e)}")
-
     except Exception as e:
         raise HTTPException(500, str(e))
+
+    finally:
+        session.close()
 
 
 @app.head("/health")
