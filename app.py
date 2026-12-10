@@ -549,8 +549,9 @@ def get_cast(q: str = Query(..., min_length=1)):
             )
 
         soup = BeautifulSoup(response.text, "html.parser")
-
-        movie = soup.select_one(r"\#50ef0cda760ee301bb074b57 a")
+        
+        movie_container = soup.find(class_="comp:media-card")
+        movie = movie_container.find("a", href=True) if movie_container else None
 
         if not movie:
             raise HTTPException(404, "Movie not found")
