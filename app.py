@@ -533,8 +533,8 @@ def extract_download(link: str = Query(...)):
 # EMAIL OTP
 
 @app.get("/cast")
-def get_cast(id: str = Query(..., min_length=1)):
-    url = f"https://api.themoviedb.org/3/movie/{id}/credits?language=en-US"
+def get_cast(q: str = Query(..., min_length=1)):
+    url = f"https://api.themoviedb.org/3/movie/{q}/credits?language=en-US"
     headers = {
         "accept": "application/json",
         "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
@@ -542,10 +542,9 @@ def get_cast(id: str = Query(..., min_length=1)):
     response = requests.get(url, headers=headers)
     return response.json()
 
-
 @app.get("/poster")
 def get_poster(q: str = Query(..., min_length=1)):
-    url = f"https://api.themoviedb.org/3/search/collection?query={q}&include_adult=false&language=en-US&page=1"
+    url = "https://api.themoviedb.org/3/search/movie?query=avenger&include_adult=false&language=en-US&page=1"
     headers = {
         "accept": "application/json",
         "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
