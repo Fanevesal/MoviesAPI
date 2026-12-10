@@ -27,15 +27,6 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
-TMDB_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
-
-TMDB_HEADERS = {
-    "Authorization": f"Bearer {TMDB_TOKEN}",
-    "accept": "application/json"
-}
-BASE_URL = "https://api.themoviedb.org/3"
-IMAGE_URL = "https://image.tmdb.org/t/p/"
-
 SENDER_EMAIL = "envro.world@gmail.com"
 SENDER_PASSWORD = "hrxi ysrz vqcr zqly"
 SMTP_SERVER = "smtp.gmail.com"
@@ -542,89 +533,25 @@ def extract_download(link: str = Query(...)):
 # EMAIL OTP
 
 @app.get("/cast")
-def get_cast(q: str = Query(..., min_length=1)):
-    try:
-        search = requests.get(
-            f"{BASE_URL}/search/movie",
-            params={"query": q},
-            headers=TMDB_HEADERS,
-            timeout=20
-        )
-        search.raise_for_status()
-
-        results = search.json().get("results", [])
-
-        if not results:
-            raise HTTPException(404, "Movie not found")
-
-        movie = results[0]
-        movie_id = movie["id"]
-
-        credits = requests.get(
-            f"{BASE_URL}/movie/{movie_id}/credits",
-            headers=TMDB_HEADERS,
-            timeout=20
-        )
-        credits.raise_for_status()
-
-        cast = credits.json().get("cast", [])
-
-        return {
-            "title": movie["title"],
-            "movie_id": movie_id,
-            "poster": (
-                IMAGE_URL + "w500" + movie["poster_path"]
-                if movie.get("poster_path") else None
-            ),
-            "cast_count": len(cast),
-            "cast": [
-                {
-                    "cast_name": person["name"],
-                    "character": person["character"],
-                    "cast_photo": (
-                        IMAGE_URL + "w500" + person["profile_path"]
-                        if person.get("profile_path") else None
-                    )
-                }
-                for person in cast
-            ]
-        }
-
-    except HTTPException:
-        raise
-    except requests.RequestException as e:
-        raise HTTPException(502, str(e))
+def get_cast(id: str = Query(..., min_length=1)):
+    url = f"https://api.themoviedb.org/3/movie/{id}/credits?language=en-US"
+    headers = {
+        "accept": "application/json",
+        "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
+    }
+    response = requests.get(url, headers=headers)
+    return response.json()
 
 
 @app.get("/poster")
 def get_poster(q: str = Query(..., min_length=1)):
-    try:
-        search = requests.get(
-            f"{BASE_URL}/search/movie",
-            params={"query": q},
-            headers=TMDB_HEADERS,
-            timeout=20
-        )
-        search.raise_for_status()
-
-        results = search.json().get("results", [])
-
-        if not results:
-            raise HTTPException(404, "Movie not found")
-
-        poster_path = results[0].get("poster_path")
-
-        if not poster_path:
-            raise HTTPException(404, "Poster not found")
-
-        return {
-            "poster": IMAGE_URL + "original" + poster_path
-        }
-
-    except HTTPException:
-        raise
-    except requests.RequestException as e:
-        raise HTTPException(502, str(e))        
+    url = f"https://api.themoviedb.org/3/search/collection?query={q}&include_adult=false&language=en-US&page=1"
+    headers = {
+        "accept": "application/json",
+        "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
+    }
+    response = requests.get(url, headers=headers)
+    return response.json()["results"][0]
 
 @app.head("/health")
 def health_head():
