@@ -544,6 +544,7 @@ def get_cast(q: str = Query(..., min_length=1)):
 
 @app.get("/movie")
 def get_poster(q: str = Query(..., min_length=1)):
+    q = q[:18]
     url = f"https://api.themoviedb.org/3/search/movie?query={q}&include_adult=false&language=en-US&page=1"
     headers = {
         "accept": "application/json",
@@ -554,6 +555,7 @@ def get_poster(q: str = Query(..., min_length=1)):
 
 @app.get("/actors")
 def get_actors(q: str = Query(..., min_length=1)):
+    q = q[:18]
     url = f"https://api.themoviedb.org/3/search/movie?query={q}&include_adult=false&language=en-US&page=1"
     headers = {
         "accept": "application/json",
