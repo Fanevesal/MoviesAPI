@@ -31,4 +31,3 @@ uvicorn==0.55.0
 yarl==1.24.2
 pydantic
 email-validator
-curl_cffi
