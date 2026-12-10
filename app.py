@@ -550,9 +550,7 @@ def get_cast(q: str = Query(..., min_length=1)):
 
         soup = BeautifulSoup(response.text, "html.parser")
 
-        movie = soup.select_one(
-            "#50ef0cda760ee301bb074b57 a"
-        )
+        movie = soup.select_one(r"\#50ef0cda760ee301bb074b57 a")
 
         if not movie:
             raise HTTPException(404, "Movie not found")
