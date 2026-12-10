@@ -15,7 +15,6 @@ from urllib.parse import urlencode, urljoin, urlparse, quote
 import httpx
 import asyncio
 import requests
-from curl_cffi import requests
 import re
 
 app = FastAPI(title="Nkiri Scraper API")
