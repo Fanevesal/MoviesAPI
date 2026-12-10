@@ -535,79 +535,46 @@ def extract_download(link: str = Query(...)):
 @app.get("/cast")
 def get_cast(q: str = Query(..., min_length=1)):
     try:
+        session = requests.Session()
+        session.headers.update(HEADERS)
+
         search_url = f"https://www.imdb.com/find/?q={quote(q)}"
-        soup = get_soup(search_url)
 
-        movie_link = soup.select_one(
-            'a[href*="/title/tt"]'
+        search_response = session.get(search_url, timeout=30)
+        search_response.raise_for_status()
+
+        search_soup = BeautifulSoup(search_response.text, "html.parser")
+
+        first_result = search_soup.select_one(
+            ".ipc-metadata-list-summary-item__c a.ipc-lockup-overlay"
         )
 
-        if not movie_link:
-            raise HTTPException(404, "Movie not found")
+        if not first_result:
+            raise HTTPException(404, "No matching movie found")
 
-        href = movie_link.get("href", "")
-        match = re.search(r"/title/(tt\d+)", href)
+        movie_url = urljoin("https://www.imdb.com", first_result.get("href"))
 
-        if not match:
-            raise HTTPException(404, "Movie not found")
+        movie_response = session.get(movie_url, timeout=30)
+        movie_response.raise_for_status()
 
-        imdb_id = match.group(1)
+        movie_soup = BeautifulSoup(movie_response.text, "html.parser")
 
-        movie_url = f"https://www.imdb.com/title/{imdb_id}/"
-        cast_url = f"https://www.imdb.com/title/{imdb_id}/fullcredits/"
-
-        movie_soup = get_soup(movie_url)
-        cast_soup = get_soup(cast_url)
-
-        title_tag = movie_soup.select_one(
-            'h1[data-testid="hero__pageTitle"]'
+        cast_images = movie_soup.select(
+            ".ipc-sub-grid.ipc-sub-grid--page-span-2.ipc-sub-grid--wraps-at-above-l.ipc-shoveler__grid .sc-12c82cde-5 img.ipc-image"
         )
 
-        title = title_tag.get_text(strip=True) if title_tag else q
-
-        cast = []
-
-        # Modern IMDb cast markup
-        for item in movie_soup.select(
-            '[data-testid="title-cast-item"]'
-        ):
-            actor = item.select_one(
-                '[data-testid="title-cast-item__actor"]'
-            )
-
-            character = item.select_one(
-                '[data-testid="cast-item-characters-link"]'
-            )
-
-            image = item.select_one("img")
-
-            if actor:
-                cast.append({
-                    "actor": actor.get_text(strip=True),
-                    "character": character.get_text(" ", strip=True) if character else None,
-                    "image": image.get("src") if image else None
-                })
-
-        # Fallback to full credits page
-        if not cast:
-            for row in cast_soup.select("table.cast_list tr"):
-                actor = row.select_one("td:nth-of-type(2) a")
-                character = row.select_one("td.character")
-
-                image = row.select_one("td.primary_photo img")
-
-                if actor:
-                    cast.append({
-                        "actor": actor.get_text(strip=True),
-                        "character": character.get_text(" ", strip=True) if character else None,
-                        "image": image.get("loadlate") or image.get("src") if image else None
-                    })
+        cast = [
+            {
+                "cast_name": image.get("alt"),
+                "cast_photo": image.get("src")
+            }
+            for image in cast_images
+            if image.get("alt") and image.get("src")
+        ]
 
         return {
             "query": q,
-            "title": title,
-            "imdb_id": imdb_id,
-            "imdb_url": movie_url,
+            "movie_url": movie_url,
             "cast_count": len(cast),
             "cast": cast
         }
@@ -616,10 +583,11 @@ def get_cast(q: str = Query(..., min_length=1)):
         raise
 
     except requests.RequestException as e:
-        raise HTTPException(502, f"IMDb request failed: {str(e)}")
+        raise HTTPException(status_code=502, detail=str(e))
 
     except Exception as e:
-        raise HTTPException(500, str(e))
+        raise HTTPException(status_code=500, detail=str(e))
+
 
 @app.head("/health")
 def health_head():
