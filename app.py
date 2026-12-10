@@ -28,6 +28,15 @@ app.add_middleware(
     allow_headers=["*"]
 )
 
+TMDB_TOKEN = "eyJhbGciOiJIUzI1NiJ9.eyJhdWQiOiJiYTRkOTcyYWMxODkxNWI3YzAyYmQ1OTlmNDk1YTcxNyIsIm5iZiI6MTc5Njg5NzkyMC45Njg5OTk5LCJzdWIiOiI2YjFhN2M4MDNlNWY2MzU1ZTU1YjIxYWEiLCJzY29wZXMiOlsiYXBpX3JlYWQiXSwidmVyc2lvbiI6MX0.3yKmwK6W9VG2vtJFwhcLxdunwNEYkQmkos-DwQhU-Bc"
+
+TMDB_HEADERS = {
+    "Authorization": f"Bearer {TMDB_TOKEN}",
+    "accept": "application/json"
+}
+BASE_URL = "https://api.themoviedb.org/3"
+IMAGE_URL = "https://image.tmdb.org/t/p/"
+
 SENDER_EMAIL = "envro.world@gmail.com"
 SENDER_PASSWORD = "hrxi ysrz vqcr zqly"
 SMTP_SERVER = "smtp.gmail.com"
@@ -535,126 +544,88 @@ def extract_download(link: str = Query(...)):
 
 @app.get("/cast")
 def get_cast(q: str = Query(..., min_length=1)):
-    session = requests.Session(impersonate="chrome")
-
     try:
-        search_url = f"https://www.themoviedb.org/search?query={quote(q)}"
+        search = requests.get(
+            f"{BASE_URL}/search/movie",
+            params={"query": q},
+            headers=TMDB_HEADERS,
+            timeout=20
+        )
+        search.raise_for_status()
 
-        response = session.get(search_url, timeout=30)
+        results = search.json().get("results", [])
 
-        if response.status_code != 200:
-            raise HTTPException(
-                response.status_code,
-                f"TMDB returned {response.status_code}: {response.text[:300]}"
-            )
-
-        soup = BeautifulSoup(response.text, "html.parser")
-        
-        movie_container = soup.find(class_="comp:media-card")
-        movie = movie_container.find("a", href=True) if movie_container else None
-
-        if not movie:
+        if not results:
             raise HTTPException(404, "Movie not found")
 
-        movie_url = urljoin(
-            "https://www.themoviedb.org",
-            movie.get("href", "")
+        movie = results[0]
+        movie_id = movie["id"]
+
+        credits = requests.get(
+            f"{BASE_URL}/movie/{movie_id}/credits",
+            headers=TMDB_HEADERS,
+            timeout=20
         )
+        credits.raise_for_status()
 
-        response = session.get(movie_url, timeout=30)
-        response.raise_for_status()
-
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        cast_items = soup.select("#cast_scroller li.card")
-
-        cast = []
-
-        for item in cast_items:
-            image = item.select_one("img.profile")
-            character = item.select_one("p.character")
-
-            if not image:
-                continue
-
-            cast.append({
-                "cast_name": image.get("alt"),
-                "cast_photo": image.get("src"),
-                "character": character.get_text(strip=True) if character else None
-            })
+        cast = credits.json().get("cast", [])
 
         return {
-            "query": q,
-            "movie_url": movie_url,
+            "title": movie["title"],
+            "movie_id": movie_id,
+            "poster": (
+                IMAGE_URL + "w500" + movie["poster_path"]
+                if movie.get("poster_path") else None
+            ),
             "cast_count": len(cast),
-            "cast": cast
+            "cast": [
+                {
+                    "cast_name": person["name"],
+                    "character": person["character"],
+                    "cast_photo": (
+                        IMAGE_URL + "w500" + person["profile_path"]
+                        if person.get("profile_path") else None
+                    )
+                }
+                for person in cast
+            ]
         }
 
     except HTTPException:
         raise
-
-    except Exception as e:
+    except requests.RequestException as e:
         raise HTTPException(502, str(e))
-
-    finally:
-        session.close()
 
 
 @app.get("/poster")
 def get_poster(q: str = Query(..., min_length=1)):
-    session = requests.Session(impersonate="chrome")
-
     try:
-        search_url = f"https://www.themoviedb.org/search?query={quote(q)}"
-
-        response = session.get(search_url, timeout=30)
-        print("SEARCH:", response.status_code, response.url, flush=True)
-        response.raise_for_status()
-
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        containers = soup.find_all(
-            class_="comp:media-card w-full bg-surface-card border border-line hover:border-line-strong rounded-lg shadow-sm overflow-hidden tight"
+        search = requests.get(
+            f"{BASE_URL}/search/movie",
+            params={"query": q},
+            headers=TMDB_HEADERS,
+            timeout=20
         )
+        search.raise_for_status()
 
-        if not containers:
+        results = search.json().get("results", [])
+
+        if not results:
             raise HTTPException(404, "Movie not found")
 
-        movie = containers[0].find("a", href=True)
+        poster_path = results[0].get("poster_path")
 
-        if not movie:
-            raise HTTPException(404, "Movie link not found")
-
-        movie_url = urljoin(
-            "https://www.themoviedb.org",
-            movie["href"]
-        )
-
-        response = session.get(movie_url, timeout=30)
-        print("MOVIE:", response.status_code, response.url, flush=True)
-        response.raise_for_status()
-
-        soup = BeautifulSoup(response.text, "html.parser")
-
-        poster = soup.select_one(".poster_wrapper img")
-
-        if not poster:
+        if not poster_path:
             raise HTTPException(404, "Poster not found")
 
-        poster_src = poster.get("src") or poster.get("data-src")
+        return {
+            "poster": IMAGE_URL + "original" + poster_path
+        }
 
-        if not poster_src:
-            raise HTTPException(404, "Poster URL missing")
-
-        return {"poster": urljoin(movie_url, poster_src)}
-
-    except Exception as e:
-        print("ERROR:", repr(e), flush=True)
-        raise HTTPException(500, str(e))
-
-    finally:
-        session.close()
-        
+    except HTTPException:
+        raise
+    except requests.RequestException as e:
+        raise HTTPException(502, str(e))        
 
 @app.head("/health")
 def health_head():
