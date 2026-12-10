@@ -1,6 +1,7 @@
 import os
 import secrets
 import smtplib
+import traceback
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
 from email.mime.image import MIMEImage
@@ -718,10 +719,11 @@ def send_otp(data: OTPRequest):
             "Email delivery failed"
         )
 
-    except Exception:
+    except Exception as e:
+        traceback.print_exc()
         raise HTTPException(
             500,
-            "An unexpected error occurred while sending OTP"
+            f"Unexpected error: {str(e)}"
         )
 
 
