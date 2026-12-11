@@ -585,6 +585,7 @@ async def video(request: Request):
 
     url = get_download_url(old_url, session)["download_url"]
 
+    headers = {}
     # if not url or not url.startswith("https://fsmc02.downloadwella.com/"):
     #     raise HTTPException(400, "Invalid video URL")
 
