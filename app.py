@@ -8,7 +8,7 @@ from email.mime.image import MIMEImage
 from pydantic import BaseModel, EmailStr
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from fastapi.middleware.cors import CORSMiddleware
 from bs4 import BeautifulSoup
 from urllib.parse import urlencode, urljoin, urlparse, quote
@@ -569,6 +569,73 @@ def get_actors(q: str = Query(..., min_length=1)):
         response = requests.get(url_cast, headers=headers)
         return response.json()["cast"][:7]
     except Exception as e: return {"message": "Internal server error"}
+
+
+@app.get("/video")
+async def video(request: Request):
+    url = request.query_params.get("url")
+
+    if not url or not url.startswith("https://fsmc02.downloadwella.com/"):
+        raise HTTPException(400, "Invalid video URL")
+
+    headers = {}
+
+    if request.headers.get("range"):
+        headers["Range"] = request.headers["range"]
+
+    client = httpx.AsyncClient(
+        follow_redirects=True,
+        timeout=None
+    )
+
+    try:
+        upstream = await client.send(
+            client.build_request("GET", url, headers=headers),
+            stream=True
+        )
+
+        if upstream.status_code not in (200, 206):
+            await upstream.aclose()
+            await client.aclose()
+            raise HTTPException(502, "Unable to fetch video")
+
+        response_headers = {
+            "Content-Disposition": "inline",
+            "Accept-Ranges": upstream.headers.get("accept-ranges", "bytes"),
+        }
+
+        for header in (
+            "content-length",
+            "content-range",
+            "last-modified",
+            "etag"
+        ):
+            if header in upstream.headers:
+                response_headers[header] = upstream.headers[header]
+
+        media_type = upstream.headers.get(
+            "content-type",
+            "video/x-matroska"
+        )
+
+        async def stream():
+            try:
+                async for chunk in upstream.aiter_bytes(1024 * 256):
+                    yield chunk
+            finally:
+                await upstream.aclose()
+                await client.aclose()
+
+        return StreamingResponse(
+            stream(),
+            status_code=upstream.status_code,
+            media_type=media_type,
+            headers=response_headers
+        )
+
+    except Exception:
+        await client.aclose()
+        raise
 
 @app.head("/health")
 def health_head():
