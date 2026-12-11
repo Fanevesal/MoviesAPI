@@ -60,6 +60,74 @@ def validate_url(url):
             detail="Invalid Nkiri URL"
         )
 
+#Get Download url.
+def get_download_url(link, session):
+    first = session.get(link, timeout=30)
+    first.raise_for_status()
+
+    soup = BeautifulSoup(first.text, "html.parser")
+    form = soup.find("form")
+
+    if not form:
+        raise HTTPException(404, "Form not found")
+
+    # 2. Prepare form submission
+    action = urljoin(
+        first.url,
+        form.get("action") or first.url
+    )
+
+    method = form.get("method", "GET").upper()
+
+    data = {
+        field.get("name"): field.get("value", "")
+        for field in form.select("input[name], button[name]")
+        if field.get("name")
+    }
+
+    headers = {"Referer": first.url}
+
+    # 3. Submit form, preserving cookies
+    if method == "POST":
+        submitted = session.post(
+            action,
+            data=data,
+            headers=headers,
+            timeout=30
+        )
+    else:
+        submitted = session.get(
+            action,
+            params=data,
+            headers=headers,
+            timeout=30
+        )
+
+    submitted.raise_for_status()
+
+    # 4. Extract links from redirected page
+    soup = BeautifulSoup(submitted.text, "html.parser")
+    links = soup.select(".contentPanel a[href]")
+
+    if len(links) <= 13:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Expected link at index 13, found only {len(links)} links"
+        )
+
+    # 5. Get the exact 14th link
+    download_url = urljoin(
+        submitted.url,
+        links[13]["href"]
+    )
+
+    return {
+        "success": True,
+        "download_url": download_url,
+        "redirected_url": submitted.url
+    }
+
+
 
 # -----------------------------
 # SCRAPE SEARCH PAGE
@@ -455,72 +523,7 @@ def extract_download(link: str = Query(...)):
     })
 
     try:
-        # 1. Fetch the original page
-        first = session.get(link, timeout=30)
-        first.raise_for_status()
-
-        soup = BeautifulSoup(first.text, "html.parser")
-        form = soup.find("form")
-
-        if not form:
-            raise HTTPException(404, "Form not found")
-
-        # 2. Prepare form submission
-        action = urljoin(
-            first.url,
-            form.get("action") or first.url
-        )
-
-        method = form.get("method", "GET").upper()
-
-        data = {
-            field.get("name"): field.get("value", "")
-            for field in form.select("input[name], button[name]")
-            if field.get("name")
-        }
-
-        headers = {"Referer": first.url}
-
-        # 3. Submit form, preserving cookies
-        if method == "POST":
-            submitted = session.post(
-                action,
-                data=data,
-                headers=headers,
-                timeout=30
-            )
-        else:
-            submitted = session.get(
-                action,
-                params=data,
-                headers=headers,
-                timeout=30
-            )
-
-        submitted.raise_for_status()
-
-        # 4. Extract links from redirected page
-        soup = BeautifulSoup(submitted.text, "html.parser")
-        links = soup.select(".contentPanel a[href]")
-
-        if len(links) <= 13:
-            raise HTTPException(
-                status_code=404,
-                detail=f"Expected link at index 13, found only {len(links)} links"
-            )
-
-        # 5. Get the exact 14th link
-        download_url = urljoin(
-            submitted.url,
-            links[13]["href"]
-        )
-
-        return {
-            "success": True,
-            "download_url": download_url,
-            "redirected_url": submitted.url
-        }
-
+        return get_download_url(link, session)
     except HTTPException:
         raise
 
@@ -573,12 +576,17 @@ def get_actors(q: str = Query(..., min_length=1)):
 
 @app.get("/video")
 async def video(request: Request):
-    url = request.query_params.get("url")
+    old_url = request.query_params.get("url")
+    
+    session = requests.Session()
+    session.headers.update({
+        "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+    })
+
+    url = get_download_url(old_url, session)["download_url"]
 
     if not url or not url.startswith("https://fsmc02.downloadwella.com/"):
         raise HTTPException(400, "Invalid video URL")
-
-    headers = {}
 
     if request.headers.get("range"):
         headers["Range"] = request.headers["range"]
