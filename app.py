@@ -567,7 +567,7 @@ def get_actors(q: str = Query(..., min_length=1)):
         
         url_cast = f"https://api.themoviedb.org/3/movie/{movie_id}/credits?language=en-US"
         response = requests.get(url_cast, headers=headers)
-        return response.json()["cast"][:8]
+        return response.json()["cast"][:7]
     except Exception as e: return {"message": "Internal server error"}
 
 @app.head("/health")
